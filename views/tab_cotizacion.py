@@ -31,6 +31,9 @@ _ICON_PATHS_COT = {
     "dollar": '<line x1="12" x2="12" y1="2" y2="22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
     "coins": '<circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/><path d="m16.71 13.88.7.71-2.82 2.82"/>',
     "trending": '<polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/>',
+    # Vendedor planta = credencial de empleado; vendedor freelance = laptop (independiente)
+    "planta": '<path d="M16 10h2"/><path d="M16 14h2"/><path d="M6.17 15a3 3 0 0 1 5.66 0"/><circle cx="9" cy="11" r="2"/><rect x="2" y="5" width="20" height="14" rx="2"/>',
+    "freelance": '<path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z"/><path d="M20.054 15.987H3.946"/>',
 }
 
 
@@ -846,6 +849,32 @@ def render_tab_cotizacion(supabase, supabase_admin, supa_url, supa_key, **deps):
     .metric-card-total       { background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%); }
     .metric-card-comisiones  { background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); }
     .metric-card-utilidad    { background: linear-gradient(135deg, #10b981 0%, #059669 100%); }
+    /* Filas de desglose de las cards de Métricas */
+    .mc-rows { color: rgba(255,255,255,0.9); font-size: 1.02rem; font-family: 'Montserrat', sans-serif; position: relative; z-index: 1; }
+    .mc-row  { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6rem; margin-bottom: 0.4rem; }
+    .mc-row:last-child { margin-bottom: 0; }
+    .mc-row span:last-child { font-weight: 600; white-space: nowrap; }
+    .mc-foot { border-top: 2px solid rgba(255,255,255,0.5); margin-top: 1rem; padding-top: 0.6rem;
+               display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.25rem 0.5rem; position: relative; z-index: 1; }
+    .mc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; align-items: stretch; }
+    .mc-grid .metric-card-special { height: auto; }
+    .mc-foot-lbl { white-space: nowrap; font-size: 1.1rem; font-weight: 900; color: #fff; font-family: 'Montserrat', sans-serif;
+                   letter-spacing: 0.04em; display: inline-flex; align-items: center; }
+    .mc-foot-val { margin-left: auto; white-space: nowrap; font-size: 2.2rem; font-weight: 900; color: #fff; font-family: 'Montserrat', sans-serif; letter-spacing: -0.02em; }
+    .mc-foot-note { font-size: 0.78rem; font-weight: 600; color: rgba(255,255,255,0.85); font-family: 'Montserrat', sans-serif; text-align: right; }
+    /* Bloque por vendedor (planta / freelance) */
+    .mc-vend { background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.22); border-radius: 12px;
+               padding: 0.6rem 0.75rem; margin-top: 0.55rem; font-family: 'Montserrat', sans-serif; color: #fff; position: relative; z-index: 1; }
+    .mc-vend-head { display: flex; align-items: center; gap: 0.55rem; font-size: 1.02rem; font-weight: 700; }
+    .mc-vend-ic { width: 30px; height: 30px; border-radius: 8px; background: rgba(255,255,255,0.2);
+                  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .mc-vend-ic svg { margin-right: 0 !important; }
+    .mc-vend-row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6rem; font-size: 0.98rem;
+                   color: rgba(255,255,255,0.9); margin-top: 0.3rem; }
+    .mc-vend-row span:last-child { font-weight: 600; white-space: nowrap; }
+    .mc-vend-big { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6rem; margin-top: 0.3rem; }
+    .mc-vend-big span:first-child { font-size: 0.85rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; }
+    .mc-vend-big span:last-child  { font-size: 1.55rem; font-weight: 900; letter-spacing: -0.02em; white-space: nowrap; }
     </style>
     """, unsafe_allow_html=True)
     render_page_header(
@@ -1423,6 +1452,24 @@ def render_tab_cotizacion(supabase, supabase_admin, supa_url, supa_key, **deps):
         total_comisiones = comision_vendedor + comision_supervisor
         utilidad_real = margen_valor - total_comisiones if (st.session_state.modo_admin and tiene_margen) else 0
 
+        # ── Desglose SOLO VISUAL de las cards de Métricas (no toca lo guardado) ──
+        # Costo base = todo lo que lleva margen (todas las categorías menos
+        # SERVICIOS/VARIOS); servicios y varios = costo fijo, se muestran aparte.
+        def _suma_cat(_nombre):
+            if "Categoria" not in carrito_df.columns:
+                return 0.0
+            _m = carrito_df["Categoria"].apply(lambda c: str(c if c is not None else '').strip().lower() == _nombre)
+            return float(pd.to_numeric(carrito_df.loc[_m, "Subtotal"], errors="coerce").fillna(0).sum())
+        costo_servicios = _suma_cat('servicios')
+        costo_varios = _suma_cat('varios')
+        costo_base_margen = float(subtotal_base) - costo_servicios - costo_varios
+        # Comisiones EXCLUYENTES: la venta es de un vendedor planta O de uno freelance.
+        _com_activa = st.session_state.modo_admin and tiene_margen
+        comision_planta = subtotal_general * 0.025 if _com_activa else 0
+        comision_freelance = subtotal_general * 0.03 if _com_activa else 0
+        utilidad_planta = margen_valor - comision_planta if _com_activa else 0
+        utilidad_freelance = margen_valor - comision_freelance if _com_activa else 0
+
         _color_map_tbl = {c['cat']: c['color'] for c in _cats_data}
         _tbl_df = carrito_df_con_margen.copy()
         _tbl_df["P. Unit + IVA"]  = _tbl_df["Precio Unitario"].apply(lambda x: formato_clp(round(x * 1.19)))
@@ -1898,42 +1945,61 @@ var _cObs=new MutationObserver(function(ms){var f=false;ms.forEach(function(m){m
         st.markdown("---")
 
         if st.session_state.modo_admin:
-            col_total_card, col_comisiones_card, col_utilidad_card = st.columns(3)
-            with col_total_card:
-                st.markdown(f'''
-                <div class="metric-card-special metric-card-total" style="padding:1.5rem;display:flex;flex-direction:column;justify-content:space-between;">
-                    <div style="color:rgba(255,255,255,0.85);font-size:0.9rem;font-family:Montserrat,sans-serif;">
-                        <div style="display:flex;justify-content:space-between;margin-bottom:0.3rem;"><span>Costo base:</span><span>{formato_clp(subtotal_base)}</span></div>
-                        <div style="display:flex;justify-content:space-between;margin-bottom:0.3rem;"><span>+ Margen {st.session_state.margen}%:</span><span>{formato_clp(margen_valor)}</span></div>
-                        <div style="display:flex;justify-content:space-between;margin-bottom:0.3rem;"><span>= Subtotal c/margen:</span><span>{formato_clp(subtotal_general)}</span></div>
-                        <div style="display:flex;justify-content:space-between;"><span>+ IVA 19%:</span><span>{formato_clp(iva)}</span></div>
-                    </div>
-                    <div style="border-top:2px solid rgba(255,255,255,0.5);margin-top:1rem;padding-top:0.6rem;display:flex;justify-content:space-between;align-items:center;">
-                        <span style="font-size:1.1rem;font-weight:900;color:white;font-family:Montserrat,sans-serif;letter-spacing:0.04em;display:inline-flex;align-items:center;">''' + _ic_cot("dollar", "white", 18) + f'''TOTAL + IVA</span>
-                        <span style="font-size:2.2rem;font-weight:900;color:white;font-family:Montserrat,sans-serif;letter-spacing:-0.02em;">{formato_clp(total)}</span>
-                    </div>''', unsafe_allow_html=True)
-            with col_comisiones_card:
-                st.markdown(f'''
-                <div class="metric-card-special metric-card-comisiones" style="padding:1.5rem;display:flex;flex-direction:column;justify-content:space-between;">
-                    <div style="color:rgba(255,255,255,0.85);font-size:0.9rem;font-family:Montserrat,sans-serif;">
-                        <div style="display:flex;justify-content:space-between;margin-bottom:0.3rem;"><span>Vendedor 2.5%:</span><span>{formato_clp(comision_vendedor)}</span></div>
-                        <div style="display:flex;justify-content:space-between;"><span>Supervisor 0.8%:</span><span>{formato_clp(comision_supervisor)}</span></div>
-                    </div>
-                    <div style="border-top:2px solid rgba(255,255,255,0.5);margin-top:1rem;padding-top:0.6rem;display:flex;justify-content:space-between;align-items:center;">
-                        <span style="font-size:1.1rem;font-weight:900;color:white;font-family:Montserrat,sans-serif;letter-spacing:0.04em;display:inline-flex;align-items:center;">''' + _ic_cot("coins", "white", 18) + f'''COMISIONES</span>
-                        <span style="font-size:2.2rem;font-weight:900;color:white;font-family:Montserrat,sans-serif;letter-spacing:-0.02em;">{formato_clp(total_comisiones)}</span>
-                    </div>''', unsafe_allow_html=True)
-            with col_utilidad_card:
-                st.markdown(f'''
-                <div class="metric-card-special metric-card-utilidad" style="padding:1.5rem;display:flex;flex-direction:column;justify-content:space-between;">
-                    <div style="color:rgba(255,255,255,0.85);font-size:0.9rem;font-family:Montserrat,sans-serif;">
-                        <div style="display:flex;justify-content:space-between;margin-bottom:0.3rem;"><span>Margen bruto:</span><span>{formato_clp(margen_valor)}</span></div>
-                        <div style="display:flex;justify-content:space-between;"><span>- Comisiones:</span><span>{formato_clp(total_comisiones)}</span></div>
-                    </div>
-                    <div style="border-top:2px solid rgba(255,255,255,0.5);margin-top:1rem;padding-top:0.6rem;display:flex;justify-content:space-between;align-items:center;">
-                        <span style="font-size:1.1rem;font-weight:900;color:white;font-family:Montserrat,sans-serif;letter-spacing:0.04em;display:inline-flex;align-items:center;">''' + _ic_cot("trending", "white", 18) + f'''UTILIDAD REAL</span>
-                        <span style="font-size:2.2rem;font-weight:900;color:white;font-family:Montserrat,sans-serif;letter-spacing:-0.02em;">{formato_clp(utilidad_real)}</span>
-                    </div>''', unsafe_allow_html=True)
+            _mg_pct = st.session_state.margen
+            _card_total = (
+                '<div class="metric-card-special metric-card-total" style="padding:1.5rem;justify-content:space-between;">'
+                '<div class="mc-rows">'
+                f'<div class="mc-row"><span>Costo base:</span><span>{formato_clp(costo_base_margen)}</span></div>'
+                f'<div class="mc-row"><span>+ Costo servicios:</span><span>{formato_clp(costo_servicios)}</span></div>'
+                f'<div class="mc-row"><span>+ Costo varios:</span><span>{formato_clp(costo_varios)}</span></div>'
+                f'<div class="mc-row"><span>+ Margen {_mg_pct}% (s/ base):</span><span>{formato_clp(margen_valor)}</span></div>'
+                f'<div class="mc-row"><span>= Subtotal c/margen:</span><span>{formato_clp(subtotal_general)}</span></div>'
+                f'<div class="mc-row"><span>+ IVA 19%:</span><span>{formato_clp(iva)}</span></div>'
+                '</div>'
+                '<div class="mc-foot">'
+                f'<span class="mc-foot-lbl">{_ic_cot("dollar", "white", 18)}TOTAL + IVA</span>'
+                f'<span class="mc-foot-val">{formato_clp(total)}</span>'
+                '</div></div>')
+            _card_com = (
+                '<div class="metric-card-special metric-card-comisiones" style="padding:1.5rem;justify-content:space-between;">'
+                '<div>'
+                '<div class="mc-vend" style="margin-top:0;">'
+                f'<div class="mc-vend-head"><span class="mc-vend-ic">{_ic_cot("planta", "white", 17)}</span>Vendedor planta</div>'
+                f'<div class="mc-vend-big"><span>Comisión 2.5%</span><span>{formato_clp(comision_planta)}</span></div>'
+                '</div>'
+                '<div class="mc-vend">'
+                f'<div class="mc-vend-head"><span class="mc-vend-ic">{_ic_cot("freelance", "white", 17)}</span>Vendedor freelance</div>'
+                f'<div class="mc-vend-big"><span>Comisión 3.0%</span><span>{formato_clp(comision_freelance)}</span></div>'
+                '</div>'
+                '</div>'
+                '<div class="mc-foot">'
+                f'<span class="mc-foot-lbl">{_ic_cot("coins", "white", 18)}COMISIONES</span>'
+                '<span class="mc-foot-note">Se paga una u otra<br>según quién vende</span>'
+                '</div></div>')
+            _card_util = (
+                '<div class="metric-card-special metric-card-utilidad" style="padding:1.5rem;justify-content:space-between;">'
+                '<div>'
+                '<div class="mc-rows">'
+                f'<div class="mc-row"><span>Margen bruto:</span><span>{formato_clp(margen_valor)}</span></div>'
+                '</div>'
+                '<div class="mc-vend">'
+                f'<div class="mc-vend-head"><span class="mc-vend-ic">{_ic_cot("planta", "white", 17)}</span>Si vende vendedor planta</div>'
+                f'<div class="mc-vend-row"><span>- Comisión 2.5%:</span><span>{formato_clp(comision_planta)}</span></div>'
+                f'<div class="mc-vend-big"><span>Utilidad real</span><span>{formato_clp(utilidad_planta)}</span></div>'
+                '</div>'
+                '<div class="mc-vend">'
+                f'<div class="mc-vend-head"><span class="mc-vend-ic">{_ic_cot("freelance", "white", 17)}</span>Si vende vendedor freelance</div>'
+                f'<div class="mc-vend-row"><span>- Comisión 3.0%:</span><span>{formato_clp(comision_freelance)}</span></div>'
+                f'<div class="mc-vend-big"><span>Utilidad real</span><span>{formato_clp(utilidad_freelance)}</span></div>'
+                '</div>'
+                '</div>'
+                '<div class="mc-foot">'
+                f'<span class="mc-foot-lbl">{_ic_cot("trending", "white", 18)}UTILIDAD REAL</span>'
+                '<span class="mc-foot-note">Lo que queda<br>para la empresa</span>'
+                '</div></div>')
+            # Las 3 cards en UNA grilla → misma altura siempre (st.columns no estira).
+            st.markdown('<div class="mc-grid">' + _card_total + _card_com + _card_util + '</div>',
+                        unsafe_allow_html=True)
         else:
             col_t1, col_t2, col_t3 = st.columns([1, 2, 1])
             with col_t2:
