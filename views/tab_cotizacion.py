@@ -71,6 +71,100 @@ def _margen_para_objetivo(objetivo: float, base: float, fijo: float):
     return (objetivo - fijo - base) / base * 100.0
 
 
+@st.fragment
+def _panel_margen_fab():
+    """Controles del popover de margen (modo % y modo "$ Objetivo").
+
+    Va en @st.fragment: cambiar de modo, escribir el objetivo, usar +/- o un
+    atajo de redondeo re-ejecuta SOLO este panel, no toda la página. Solo
+    "Aplicar" hace st.rerun() completo (scope app) para recalcular cards/tabla.
+    Todo se lee de session_state porque un rerun del fragmento no re-ejecuta
+    el código de afuera."""
+    _margen_actual = float(st.session_state.get('margen', 0) or 0)
+    _mg_modo = st.segmented_control(
+        "Modo", ["%", "$ Objetivo"], default="%", key="mg_modo",
+        label_visibility="collapsed")
+    if _mg_modo != "$ Objetivo":
+        # ── Modo clásico: escribir el % ──
+        _mg_pop = st.number_input(
+            "Margen %", min_value=0.0, max_value=100.0,
+            value=float(_margen_actual), step=0.001, format="%.3f",
+            key="margen_popover"
+        )
+        if st.button("Aplicar", key="btn_aplicar_margen", icon=":material/check:",
+                     use_container_width=True):
+            st.session_state.margen = _mg_pop
+            st.session_state.counter += 1
+            st.rerun()
+    else:
+        # ── Modo inverso: escribir el SUBTOTAL SIN IVA y calcular el % ──
+        _mg_base, _mg_fijo = _costos_margen_carrito(st.session_state.get('carrito', []))
+        _mg_costo = _mg_base + _mg_fijo
+        _sub_act = _mg_base * (1 + float(_margen_actual) / 100.0) + _mg_fijo
+        # Tope: el subtotal no puede bajar del costo (margen 0%) ni pasar
+        # el que da el margen máximo (100%). Se muestra SIEMPRE.
+        _sub_min = _mg_costo
+        _sub_max = _mg_base * 2.0 + _mg_fijo
+        _rng_html = (
+            '<div class="ec-mg-obj-range">'
+            f'<div><span>Mínimo (0%)</span><b>{formato_clp(_sub_min)}</b></div>'
+            f'<div><span>Máximo (100%)</span><b>{formato_clp(_sub_max)}</b></div>'
+            '</div>') if _mg_base > 0 else ''
+        st.markdown(
+            '<div class="ec-mg-obj-act">Subtotal actual'
+            f'<b>{formato_clp(_sub_act)}</b></div>' + _rng_html, unsafe_allow_html=True)
+        _obj_txt = st.text_input(
+            "Subtotal objetivo (sin IVA)", key="mg_obj_txt",
+            placeholder="Ej: 9.000.000")
+        # Atajos: montos redondos cercanos al subtotal actual.
+        if _mg_base > 0 and _sub_act > 0:
+            _paso = 100_000 if _sub_act >= 1_000_000 else 10_000
+            _f = int(_sub_act // _paso) * _paso
+            _cands = []
+            for _c in (_f, _f + _paso, _f + 2 * _paso):
+                _m_c = _margen_para_objetivo(_c, _mg_base, _mg_fijo)
+                if _c > 0 and _m_c is not None and 0 <= _m_c <= 100 and _c not in _cands:
+                    _cands.append(_c)
+            if _cands:
+                st.markdown('<div class="ec-mg-obj-lbl">Redondear a</div>', unsafe_allow_html=True)
+
+                def _set_obj(_v):
+                    st.session_state["mg_obj_txt"] = formato_clp(_v).lstrip('$')
+                for _c in _cands:
+                    st.button(formato_clp(_c), key=f"mg_obj_sc_{_c}", on_click=_set_obj,
+                              args=(_c,), use_container_width=True)
+        _digs = ''.join(ch for ch in str(_obj_txt or '') if ch.isdigit())
+        if _digs:
+            _obj = float(int(_digs))
+            _m_obj = _margen_para_objetivo(_obj, _mg_base, _mg_fijo)
+            if _m_obj is None:
+                st.markdown('<div class="ec-mg-obj-warn">No hay costo base sobre el cual '
+                            'aplicar margen (solo servicios/varios).</div>', unsafe_allow_html=True)
+            elif _m_obj < 0:
+                st.markdown('<div class="ec-mg-obj-warn">No puede ser menor a '
+                            f'<b>{formato_clp(_mg_costo)}</b>: es el costo sin margen.</div>',
+                            unsafe_allow_html=True)
+            elif _m_obj > 100:
+                st.markdown('<div class="ec-mg-obj-warn">No puede ser mayor a '
+                            f'<b>{formato_clp(_mg_base * 2.0 + _mg_fijo)}</b>: requeriría '
+                            f'{_fmt_pct(_m_obj)}% de margen (máximo 100%).</div>',
+                            unsafe_allow_html=True)
+            else:
+                _sub_res = _mg_base * (1 + _m_obj / 100.0) + _mg_fijo
+                st.markdown(
+                    '<div class="ec-mg-obj-res">'
+                    f'<div><span>Margen necesario</span><b>{_fmt_pct(_m_obj)}%</b></div>'
+                    f'<div><span>Subtotal resultante</span><b>{formato_clp(_sub_res)}</b></div>'
+                    '</div>', unsafe_allow_html=True)
+                if st.button("Aplicar margen", key="btn_aplicar_margen_obj",
+                             icon=":material/check:", use_container_width=True):
+                    # Se guarda el % EXACTO (sin redondear) para que el
+                    # subtotal cuadre al peso; en pantalla se ve con 3 decimales.
+                    st.session_state.margen = float(_m_obj)
+                    st.session_state.counter += 1
+                    st.rerun()
+
+
 def _ic_cot(name, color="#0f172a", size=15):
     """SVG inline para títulos de módulos (reemplaza emoticones)."""
     inner = _ICON_PATHS_COT.get(name, "")
@@ -578,88 +672,7 @@ html.ec-sbc div[data-baseweb="popover"]:has(.ec-mg-marker) {{ left: 76px !import
             <div style="background:#f1f5f9;border-radius:99px;height:5px;margin-bottom:10px;overflow:hidden;">
               <div style="width:{_pct_bar}%;height:100%;border-radius:99px;background:{_color_fab};"></div>
             </div>""", unsafe_allow_html=True)
-            _mg_modo = st.segmented_control(
-                "Modo", ["%", "$ Objetivo"], default="%", key="mg_modo",
-                label_visibility="collapsed")
-            if _mg_modo != "$ Objetivo":
-                # ── Modo clásico: escribir el % ──
-                _mg_pop = st.number_input(
-                    "Margen %", min_value=0.0, max_value=100.0,
-                    value=float(_margen_actual), step=0.001, format="%.3f",
-                    key="margen_popover"
-                )
-                if st.button("Aplicar", key="btn_aplicar_margen", icon=":material/check:",
-                             use_container_width=True):
-                    st.session_state.margen = _mg_pop
-                    st.session_state.counter += 1
-                    st.rerun()
-            else:
-                # ── Modo inverso: escribir el SUBTOTAL SIN IVA y calcular el % ──
-                _mg_base, _mg_fijo = _costos_margen_carrito(st.session_state.get('carrito', []))
-                _mg_costo = _mg_base + _mg_fijo
-                _sub_act = _mg_base * (1 + float(_margen_actual) / 100.0) + _mg_fijo
-                # Tope: el subtotal no puede bajar del costo (margen 0%) ni pasar
-                # el que da el margen máximo (100%). Se muestra SIEMPRE.
-                _sub_min = _mg_costo
-                _sub_max = _mg_base * 2.0 + _mg_fijo
-                _rng_html = (
-                    '<div class="ec-mg-obj-range">'
-                    f'<div><span>Mínimo (0%)</span><b>{formato_clp(_sub_min)}</b></div>'
-                    f'<div><span>Máximo (100%)</span><b>{formato_clp(_sub_max)}</b></div>'
-                    '</div>') if _mg_base > 0 else ''
-                st.markdown(
-                    '<div class="ec-mg-obj-act">Subtotal actual'
-                    f'<b>{formato_clp(_sub_act)}</b></div>' + _rng_html, unsafe_allow_html=True)
-                _obj_txt = st.text_input(
-                    "Subtotal objetivo (sin IVA)", key="mg_obj_txt",
-                    placeholder="Ej: 9.000.000")
-                # Atajos: montos redondos cercanos al subtotal actual.
-                if _mg_base > 0 and _sub_act > 0:
-                    _paso = 100_000 if _sub_act >= 1_000_000 else 10_000
-                    _f = int(_sub_act // _paso) * _paso
-                    _cands = []
-                    for _c in (_f, _f + _paso, _f + 2 * _paso):
-                        _m_c = _margen_para_objetivo(_c, _mg_base, _mg_fijo)
-                        if _c > 0 and _m_c is not None and 0 <= _m_c <= 100 and _c not in _cands:
-                            _cands.append(_c)
-                    if _cands:
-                        st.markdown('<div class="ec-mg-obj-lbl">Redondear a</div>', unsafe_allow_html=True)
-
-                        def _set_obj(_v):
-                            st.session_state["mg_obj_txt"] = formato_clp(_v).lstrip('$')
-                        for _c in _cands:
-                            st.button(formato_clp(_c), key=f"mg_obj_sc_{_c}", on_click=_set_obj,
-                                      args=(_c,), use_container_width=True)
-                _digs = ''.join(ch for ch in str(_obj_txt or '') if ch.isdigit())
-                if _digs:
-                    _obj = float(int(_digs))
-                    _m_obj = _margen_para_objetivo(_obj, _mg_base, _mg_fijo)
-                    if _m_obj is None:
-                        st.markdown('<div class="ec-mg-obj-warn">No hay costo base sobre el cual '
-                                    'aplicar margen (solo servicios/varios).</div>', unsafe_allow_html=True)
-                    elif _m_obj < 0:
-                        st.markdown('<div class="ec-mg-obj-warn">No puede ser menor a '
-                                    f'<b>{formato_clp(_mg_costo)}</b>: es el costo sin margen.</div>',
-                                    unsafe_allow_html=True)
-                    elif _m_obj > 100:
-                        st.markdown('<div class="ec-mg-obj-warn">No puede ser mayor a '
-                                    f'<b>{formato_clp(_mg_base * 2.0 + _mg_fijo)}</b>: requeriría '
-                                    f'{_fmt_pct(_m_obj)}% de margen (máximo 100%).</div>',
-                                    unsafe_allow_html=True)
-                    else:
-                        _sub_res = _mg_base * (1 + _m_obj / 100.0) + _mg_fijo
-                        st.markdown(
-                            '<div class="ec-mg-obj-res">'
-                            f'<div><span>Margen necesario</span><b>{_fmt_pct(_m_obj)}%</b></div>'
-                            f'<div><span>Subtotal resultante</span><b>{formato_clp(_sub_res)}</b></div>'
-                            '</div>', unsafe_allow_html=True)
-                        if st.button("Aplicar margen", key="btn_aplicar_margen_obj",
-                                     icon=":material/check:", use_container_width=True):
-                            # Se guarda el % EXACTO (sin redondear) para que el
-                            # subtotal cuadre al peso; en pantalla se ve con 3 decimales.
-                            st.session_state.margen = float(_m_obj)
-                            st.session_state.counter += 1
-                            st.rerun()
+            _panel_margen_fab()
         # (El popover de margen se posiciona con `ancho` estático del sidebar,
         # ya no necesita JS de sincronización de --sb-w.)
 
