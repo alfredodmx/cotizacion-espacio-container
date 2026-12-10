@@ -2208,6 +2208,9 @@ var _cObs=new MutationObserver(function(ms){var f=false;ms.forEach(function(m){m
                 </div>''', unsafe_allow_html=True)
             if st.session_state.margen > 0:
                 st.info("&#128274; Los detalles de comisiones y utilidad solo est&#225;n disponibles para administradores.")
+        # Espacio al final: los botones flotantes (Guardar / asistente / margen)
+        # no tapan la parte de abajo de las cards al bajar del todo.
+        st.markdown('<div class="ec-pres-endpad" style="height:120px;"></div>', unsafe_allow_html=True)
     else:
         st.info("&#128072; Agrega productos al presupuesto usando los controles de la izquierda")
         components.html("""<script>(function(){
