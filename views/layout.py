@@ -843,7 +843,7 @@ def render_preloader() -> None:
   display: none;
   flex-direction: column; align-items: center; justify-content: center;
   gap: 28px;
-  transition: opacity 0.45s ease;
+  transition: opacity 0.25s ease;
   font-family: 'Montserrat', sans-serif;
 }
 #_ec_tab_preloader.fade-out { opacity: 0; pointer-events: none; }
@@ -1134,8 +1134,11 @@ html.ec-tab-loading #_usr_header_bar { visibility: visible !important; opacity: 
       W._ec_tp_obs.observe(main, {{ childList: true, subtree: true, attributes: false }});
     }} catch(e) {{}}
 
-    var T_MIN     = 600;    // ms mínimo visible (anti-parpadeo)
-    var T_STABLE  = 550;    // ms sin mutaciones (tras llegar el contenido) = listo
+    // Acortados (antes 600/550 + 150 ms en 100% + fade 450 ms ≈ 1,3 s de cola tras
+    // llegar el contenido). El anti-"asomo" del contenido viejo NO depende de
+    // estos tiempos: lo garantiza staleResuelto + la clase ec-tab-loading.
+    var T_MIN     = 500;    // ms mínimo visible (anti-parpadeo)
+    var T_STABLE  = 300;    // ms sin mutaciones (tras llegar el contenido) = listo
     var T_HARD    = 20000;  // hard timeout (pestañas muy lentas)
 
     W._ec_tp_iv = setInterval(function(){{
@@ -1210,8 +1213,8 @@ html.ec-tab-loading #_usr_header_bar { visibility: visible !important; opacity: 
             e2.style.display = 'none';
             e2.style.opacity = '1';
             e2.classList.remove('fade-out');
-          }}, 450);
-        }}, 150);
+          }}, 250);
+        }}, 60);
       }} else if (elapsed > T_HARD) {{
         clearInterval(W._ec_tp_iv); W._ec_tp_iv = null;
         try {{ W._ec_tp_obs.disconnect(); }} catch(e){{}} W._ec_tp_obs = null;
@@ -1219,7 +1222,7 @@ html.ec-tab-loading #_usr_header_bar { visibility: visible !important; opacity: 
         el.classList.add('fade-out');
         setTimeout(function(){{
           el.style.display = 'none'; el.style.opacity = '1'; el.classList.remove('fade-out');
-        }}, 450);
+        }}, 250);
       }}
     }}, 60);
   }}
