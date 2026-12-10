@@ -1032,10 +1032,11 @@ def render_tab_cotizacion(supabase, supabase_admin, supa_url, supa_key, **deps):
     .mc-foot-val { margin-left: auto; white-space: nowrap; font-size: 2.2rem; font-weight: 900; color: #fff; font-family: 'Montserrat', sans-serif; letter-spacing: -0.02em; }
     .mc-foot-note { font-size: 0.78rem; font-weight: 600; color: rgba(255,255,255,0.85); font-family: 'Montserrat', sans-serif; text-align: right; }
     /* Bloque por vendedor (planta / freelance) */
-    .mc-vend { background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.22); border-radius: 12px;
-               padding: 0.6rem 0.75rem; margin-top: 0.55rem; font-family: 'Montserrat', sans-serif; color: #fff; position: relative; z-index: 1; }
+    .mc-head { padding-bottom: 0.2rem; position: relative; z-index: 1; }
+    .mc-vend { background: none; border: none; border-top: 1px solid rgba(255,255,255,0.3); border-radius: 0;
+               padding: 0.65rem 0 0; margin-top: 0.65rem; font-family: 'Montserrat', sans-serif; color: #fff; position: relative; z-index: 1; }
     .mc-vend-head { display: flex; align-items: center; gap: 0.55rem; font-size: 1.02rem; font-weight: 700; }
-    .mc-vend-ic { width: 30px; height: 30px; border-radius: 8px; background: rgba(255,255,255,0.2);
+    .mc-vend-ic { width: auto; height: auto; border-radius: 0; background: none;
                   display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .mc-vend-ic svg { margin-right: 0 !important; }
     .mc-vend-row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6rem; font-size: 0.98rem;
@@ -2132,7 +2133,8 @@ var _cObs=new MutationObserver(function(ms){var f=false;ms.forEach(function(m){m
             _card_com = (
                 '<div class="metric-card-special metric-card-comisiones" style="padding:1.5rem;justify-content:space-between;">'
                 '<div>'
-                '<div class="mc-vend" style="margin-top:0;">'
+                f'<div class="mc-head"><span class="mc-foot-lbl">{_ic_cot("coins", "white", 18)}COMISIONES EJECUTIVOS</span></div>'
+                '<div class="mc-vend">'
                 f'<div class="mc-vend-head"><span class="mc-vend-ic">{_ic_cot("planta", "white", 17)}</span>Vendedor planta</div>'
                 f'<div class="mc-vend-big"><span>Comisión 2.5%</span><span>{formato_clp(comision_planta)}</span></div>'
                 '</div>'
@@ -2142,8 +2144,7 @@ var _cObs=new MutationObserver(function(ms){var f=false;ms.forEach(function(m){m
                 '</div>'
                 '</div>'
                 '<div class="mc-foot">'
-                f'<span class="mc-foot-lbl">{_ic_cot("coins", "white", 18)}COMISIONES</span>'
-                '<span class="mc-foot-note">Se paga una u otra<br>según quién vende</span>'
+                '<span class="mc-foot-note" style="text-align:left;">Se paga una u otra según quién vende</span>'
                 '</div></div>')
             _card_util = (
                 '<div class="metric-card-special metric-card-utilidad" style="padding:1.5rem;justify-content:space-between;">'
