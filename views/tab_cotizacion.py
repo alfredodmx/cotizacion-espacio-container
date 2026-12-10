@@ -1651,7 +1651,8 @@ def render_tab_cotizacion(supabase, supabase_admin, supa_url, supa_key, **deps):
 
         # ── BARRA DE BÚSQUEDA + TABLA en un solo components.html() con filas pre-construidas ──
         # Las filas van DENTRO del iframe: onclick funciona sin que Streamlit las elimine.
-        _total_hdr_fmt = '$' + '{:,.0f}'.format(total).replace(',', '.')
+        # Header: TOTAL NETO = subtotal con margen (sin IVA), el mismo de la card roja.
+        _total_hdr_fmt = '$' + '{:,.0f}'.format(subtotal_general).replace(',', '.')
         _cf_js   = _json.dumps(_cat_filtro_activo or '', ensure_ascii=False)
         _edit_js = 'true' if not es_solo_lectura else 'false'
         _pend_js = _json.dumps(_pend_name, ensure_ascii=False)
@@ -1984,7 +1985,7 @@ function injectTotal(){
   var tf=__TH__;if(!tf)return;
   var d=PD.createElement('div');d.id='_hdr_total_cot';
   d.style.cssText='position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;';
-  d.innerHTML='<div style="font-size:0.58rem;font-weight:700;color:rgba(255,255,255,0.45);text-transform:uppercase;letter-spacing:0.12em;margin-bottom:2px;">Total + IVA</div>'
+  d.innerHTML='<div style="font-size:0.58rem;font-weight:700;color:rgba(255,255,255,0.45);text-transform:uppercase;letter-spacing:0.12em;margin-bottom:2px;">Total neto</div>'
     +'<div style="font-size:1.25rem;font-weight:900;color:#fff;letter-spacing:-0.02em;font-family:Montserrat,sans-serif;line-height:1;">'+tf+'</div>';
   bar.appendChild(d);
 }
