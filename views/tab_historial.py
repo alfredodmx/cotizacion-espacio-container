@@ -169,6 +169,99 @@ def _hic(name, color="#0f172a", size=14, mr=6, valign=-2, sw=2):
     )
 
 
+
+# ── Compactación del HTML de la tabla de COTIZACIONES ─────────────────────────
+# La tabla (~200 filas) pesaba ~1,2 MB: 541 KB eran estilos inline repetidos y
+# 368 KB iconos SVG inline (~6 por fila, siempre los mismos). Esto la reescribe
+# SIN cambiar su apariencia: cada estilo inline repetido pasa a una clase CSS
+# (con !important para conservar la prioridad que tenía el inline) y cada SVG
+# repetido pasa a un <i> con el SVG como fondo (definido UNA vez en el CSS).
+# Solo toca SVG sin currentColor (el color va en el propio SVG). Ante cualquier
+# error devuelve el HTML original intacto.
+_TAG_RE = re.compile(r'<([a-zA-Z][a-zA-Z0-9]*)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+))?)*)(\s*/?)>')
+_ATTR_STYLE_RE = re.compile(r'\sstyle\s*=\s*("([^"]*)"|\'([^\']*)\')')
+_ATTR_CLASS_RE = re.compile(r'\sclass\s*=\s*("([^"]*)"|\'([^\']*)\')')
+_SVG_RE = re.compile(r'<svg\b[^>]*>.*?</svg>', re.S)
+
+
+def _css_important(decls: str) -> str:
+    out = []
+    for d in decls.split(';'):
+        d = d.strip()
+        if not d or ':' not in d:
+            continue
+        out.append(d if '!important' in d.replace(' ', '') else d + '!important')
+    return ';'.join(out)
+
+
+def _compactar_tabla_html(html: str, prefijo: str = 'ect'):
+    """Devuelve (html_compacto, css). Si algo falla: (html, '')."""
+    try:
+        css = []
+        # 1) SVG repetidos → <i class> con fondo data-URI
+        _svgs = {}
+        for m in _SVG_RE.finditer(html):
+            _svgs[m.group(0)] = _svgs.get(m.group(0), 0) + 1
+        _svg_cls = {}
+        for _k, (_svg, _n) in enumerate(sorted(_svgs.items(), key=lambda x: -x[1])):
+            if _n < 2 or 'currentColor' in _svg or 'currentcolor' in _svg:
+                continue
+            _open = _svg[:_svg.index('>') + 1]
+            _w = re.search(r'\swidth="([\d.]+)"', _open); _h = re.search(r'\sheight="([\d.]+)"', _open)
+            if not (_w and _h):
+                continue
+            _st = _ATTR_STYLE_RE.search(_open)
+            _st_txt = (_st.group(2) if _st and _st.group(2) is not None else (_st.group(3) if _st else '')) or ''
+            _clean = _ATTR_STYLE_RE.sub('', _svg, count=1)
+            if 'xmlns=' not in _clean[:_clean.index('>')]:
+                _clean = _clean.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"', 1)
+            _uri = 'data:image/svg+xml,' + urllib.parse.quote(_clean, safe=' =:/;,\'()-.')
+            _cls = f'{prefijo}i{_k}'
+            css.append(f'.{_cls}{{display:inline-block;width:{_w.group(1)}px;height:{_h.group(1)}px;'
+                       f'background:url("{_uri.replace(chr(34), "%22")}") center/100% 100% no-repeat;'
+                       f'{_st_txt}}}')
+            _svg_cls[_svg] = _cls
+        if _svg_cls:
+            html = _SVG_RE.sub(lambda m: (f'<i class="{_svg_cls[m.group(0)]}"></i>'
+                                          if m.group(0) in _svg_cls else m.group(0)), html)
+        # 2) estilos inline repetidos → clases
+        _cnt = {}
+        for m in _TAG_RE.finditer(html):
+            _st = _ATTR_STYLE_RE.search(m.group(2) or '')
+            if _st:
+                _v = _st.group(2) if _st.group(2) is not None else _st.group(3)
+                _cnt[_v] = _cnt.get(_v, 0) + 1
+        _sty_cls = {}
+        for _k, (_v, _n) in enumerate(sorted(_cnt.items(), key=lambda x: -x[1])):
+            if _n >= 3 and len(_v) >= 12 and '{' not in _v and '}' not in _v:
+                _cls = f'{prefijo}s{_k}'
+                _sty_cls[_v] = _cls
+                css.append(f'.{_cls}{{{_css_important(_v)}}}')
+
+        def _tag_sub(m):
+            _attrs = m.group(2) or ''
+            _st = _ATTR_STYLE_RE.search(_attrs)
+            if not _st:
+                return m.group(0)
+            _v = _st.group(2) if _st.group(2) is not None else _st.group(3)
+            _cls = _sty_cls.get(_v)
+            if not _cls:
+                return m.group(0)
+            _attrs = _attrs[:_st.start()] + _attrs[_st.end():]
+            _cl = _ATTR_CLASS_RE.search(_attrs)
+            if _cl:
+                _old = _cl.group(2) if _cl.group(2) is not None else _cl.group(3)
+                _attrs = _attrs[:_cl.start()] + f' class="{_old} {_cls}"' + _attrs[_cl.end():]
+            else:
+                _attrs = _attrs + f' class="{_cls}"'
+            return f'<{m.group(1)}{_attrs}{m.group(3)}>'
+        if _sty_cls:
+            html = _TAG_RE.sub(_tag_sub, html)
+        return html, ''.join(css)
+    except Exception:
+        return html, ''
+
+
 # Visor PDF.js del drawer de documentos: renderiza __SRC__ (URL del plano o data-URL
 # base64 de un PDF generado) a canvas — cross-browser, ver [[project_pdf_viewer_pdfjs]].
 _PV_VIEWER = """<style>
@@ -1622,6 +1715,8 @@ def render_tab_historial(supabase, supabase_admin, supa_url, supa_key, **deps):
 </script>""", height=0)
 
         st.markdown("<div style='height:4px'></div>", unsafe_allow_html=True)
+        # Tabla más liviana (misma apariencia): estilos/íconos repetidos → clases.
+        rows_html, _rows_css = _compactar_tabla_html(rows_html)
         _altura_real = n_resultados * 60 + 60
         _usar_scroll = _altura_real > 550
         _altura_css = f"max-height:{min(_altura_real,550)}px;overflow-y:auto;" if _usar_scroll else ""
@@ -1637,7 +1732,7 @@ def render_tab_historial(supabase, supabase_admin, supa_url, supa_key, **deps):
         .resultados-table th.th-cierre {{ background-color:#2563eb!important;background:#2563eb!important;color:#ffffff!important; }}
         .resultados-table tbody tr.ec-ctx-row td {{ background-color:#dbeafe!important; }}
         .resultados-table tbody tr.ec-ctx-row td:first-child {{ box-shadow:inset 3px 0 0 #2563eb; }}
-        </style>
+        </style><style>{_rows_css}</style>
         <div id="_ec_restable" data-selep="{st.session_state.get('selector_ep_num','')}" style="border-radius:12px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.08);border:1px solid #e2e8f0;overflow-x:auto;">
             <div id="_ec_vscroll" data-sid="{_vscroll_sid}" style="{_altura_css}">
                 <table class='resultados-table' style='margin:0;border-radius:0;box-shadow:none;min-width:1700px;table-layout:auto;white-space:nowrap;'>
@@ -2241,15 +2336,6 @@ var MAT_DATA = """ + _mat_data_json_map + """;
         st.markdown('<style>.st-key-_ctx_cmd{position:absolute!important;'
             'left:-9999px!important;top:-9999px!important;width:240px!important;height:0!important;'
             'overflow:hidden!important;}</style>', unsafe_allow_html=True)
-        st.text_input('ctx', key='_ctx_cmd', label_visibility='collapsed')
-        _ctx_raw = str(st.session_state.get('_ctx_cmd', '') or '')
-        _ctx_action = ''; _ctx_ep = ''
-        if _ctx_raw.count('|') >= 2:
-            _a, _e, _n = _ctx_raw.split('|', 2)
-            if _n and _n != st.session_state.get('_ctx_done', ''):
-                st.session_state['_ctx_done'] = _n
-                _ctx_action = _a.strip(); _ctx_ep = _e.strip()
-
         def _ctx_prep(cot):
             _df = pd.DataFrame(cot['productos'])
             if not _df.empty and 'Categoria' in _df.columns:
@@ -2380,92 +2466,112 @@ var MAT_DATA = """ + _mat_data_json_map + """;
                 return (_bm, f"Modificaciones_{ep}.pdf", "application/pdf")
             return None
 
-        _ctx_dl = None  # (bytes, filename, mime) del documento pedido
-        if _ctx_action and _ctx_ep:
-            if _ctx_action == 'cargar':
-                if preparar_carga_cotizacion(_ctx_ep):
-                    st.session_state.nav_page = 'presupuesto'
-                    st.session_state['_toast_cargado'] = _ctx_ep
-                    st.rerun()
-            elif _ctx_action == 'rechazar':
-                # Abre el diálogo de motivo (se renderiza más abajo este mismo run).
-                st.session_state['_show_rechazo_dialog'] = _ctx_ep
-            elif _ctx_action == 'clonar' and _rol_actual in ('admin', 'root'):
-                # Abre el diálogo de clonación (asignar a ejecutivo/s).
-                st.session_state['_show_clonar_dialog'] = _ctx_ep
-            elif _ctx_action == 'quitar_rechazo':
-                try:
-                    supabase_admin.table("cotizaciones").update(
-                        {"motivo_rechazo": None, "fecha_rechazo": None}).eq("numero", _ctx_ep).execute()
-                    _rechazo_status_cached.clear()
-                    st.session_state.resultados_busqueda = None
-                    st.toast(f"Rechazo eliminado en {_ctx_ep}", icon=":material/undo:")
-                    st.rerun()
-                except Exception as _qre:
-                    st.toast(f"No se pudo quitar el rechazo: {_qre}", icon=":material/error:")
-            elif _ctx_action == 'ver' or _ctx_action.startswith('preview_'):
-                # Abre/cambia el visor de documentos (drawer). doc='' => elige el default.
-                _pv_doc = _ctx_action[len('preview_'):] if _ctx_action.startswith('preview_') else ''
-                st.session_state['_preview'] = {'ep': _ctx_ep, 'doc': _pv_doc}
-                st.session_state['_pv_cache'] = {}  # memo de documentos: uno por apertura
-            else:
-                try:
-                    _cot = cargar_cotizacion(_ctx_ep)
-                    if _cot:
-                        _ctx_dl = _ctx_gen(_ctx_action, _ctx_ep, _cot)
-                except Exception as _ctxe:
-                    st.toast(f"No se pudo generar el documento: {_ctxe}", icon=":material/error:")
+        # Puente del menú contextual en un FRAGMENT: las descargas (PDFs, contrato,
+        # plano) reruneean SOLO este fragmento (genera el documento + lo descarga) en
+        # vez de reconstruir TODA la pestaña (tabla de ~200 filas). Las acciones que
+        # necesitan el resto de la página (abrir diálogo/visor, cargar, quitar
+        # rechazo) hacen st.rerun() COMPLETO, igual que antes.
+        @st.fragment
+        def _ctx_bridge_frag():
+            st.text_input('ctx', key='_ctx_cmd', label_visibility='collapsed')
+            _ctx_raw = str(st.session_state.get('_ctx_cmd', '') or '')
+            _ctx_action = ''; _ctx_ep = ''
+            if _ctx_raw.count('|') >= 2:
+                _a, _e, _n = _ctx_raw.split('|', 2)
+                if _n and _n != st.session_state.get('_ctx_done', ''):
+                    st.session_state['_ctx_done'] = _n
+                    _ctx_action = _a.strip(); _ctx_ep = _e.strip()
+            _ctx_dl = None  # (bytes, filename, mime) del documento pedido
+            if _ctx_action and _ctx_ep:
+                if _ctx_action == 'cargar':
+                    if preparar_carga_cotizacion(_ctx_ep):
+                        st.session_state.nav_page = 'presupuesto'
+                        st.session_state['_toast_cargado'] = _ctx_ep
+                        st.rerun()
+                elif _ctx_action == 'rechazar':
+                    # Abre el diálogo de motivo (se renderiza más abajo este mismo run).
+                    st.session_state['_show_rechazo_dialog'] = _ctx_ep
+                    st.rerun()   # completo: el diálogo se dibuja fuera del fragment
+                elif _ctx_action == 'clonar' and _rol_actual in ('admin', 'root'):
+                    # Abre el diálogo de clonación (asignar a ejecutivo/s).
+                    st.session_state['_show_clonar_dialog'] = _ctx_ep
+                    st.rerun()   # completo: el modal se dibuja fuera del fragment
+                elif _ctx_action == 'quitar_rechazo':
+                    try:
+                        supabase_admin.table("cotizaciones").update(
+                            {"motivo_rechazo": None, "fecha_rechazo": None}).eq("numero", _ctx_ep).execute()
+                        _rechazo_status_cached.clear()
+                        st.session_state.resultados_busqueda = None
+                        st.toast(f"Rechazo eliminado en {_ctx_ep}", icon=":material/undo:")
+                        st.rerun()
+                    except Exception as _qre:
+                        st.toast(f"No se pudo quitar el rechazo: {_qre}", icon=":material/error:")
+                elif _ctx_action == 'ver' or _ctx_action.startswith('preview_'):
+                    # Abre/cambia el visor de documentos (drawer). doc='' => elige el default.
+                    _pv_doc = _ctx_action[len('preview_'):] if _ctx_action.startswith('preview_') else ''
+                    st.session_state['_preview'] = {'ep': _ctx_ep, 'doc': _pv_doc}
+                    st.session_state['_pv_cache'] = {}  # memo de documentos: uno por apertura
+                    st.rerun()   # completo: el visor se dibuja fuera del fragment
+                else:
+                    try:
+                        _cot = cargar_cotizacion(_ctx_ep)
+                        if _cot:
+                            _ctx_dl = _ctx_gen(_ctx_action, _ctx_ep, _cot)
+                    except Exception as _ctxe:
+                        st.toast(f"No se pudo generar el documento: {_ctxe}", icon=":material/error:")
 
-        # Descarga DIRECTA por data-URL: se crea un <a download> con los bytes en
-        # base64 y se auto-clickea (misma pestaña, sin recargar). NO usa
-        # st.download_button → evita el SEGUNDO rerun completo (el click del botón
-        # disparaba otro rerun) y es 100% fiable (no depende de que el botón exista a
-        # los 60 ms, que era la causa de tener que reintentar 2-3 veces). Los bytes
-        # viajan igual que antes al navegador: es el PDF del propio usuario, misma
-        # seguridad. El data-URL cambia en cada descarga (bytes distintos) → el
-        # componente se re-renderiza y el script corre una vez por descarga.
-        _DL_ACTIONS = ('pdf_compras', 'pdf_completo', 'pdf_cliente', 'pdf_seleccion',
-                       'pdf_modificaciones', 'contrato', 'plano')
-        # El nonce (_ctx_done) hace ÚNICO el html en cada descarga: si se pide el mismo
-        # documento dos veces (bytes idénticos), sin él Streamlit no re-renderizaría el
-        # componente y el script no volvería a correr.
-        _nonce_ctx = str(st.session_state.get('_ctx_done', ''))
-        if _ctx_dl is not None:
-            import base64 as _b64ctx
-            # Normaliza a bytes: generar_pdf_completo/cliente/compras devuelven un
-            # BytesIO (buffer), no bytes crudos — st.download_button lo aceptaba pero
-            # b64encode necesita bytes (mismo manejo que el visor del drawer).
-            _raw_ctx = _ctx_dl[0]
-            if hasattr(_raw_ctx, 'getvalue'):
-                _raw_ctx = _raw_ctx.getvalue()
-            elif hasattr(_raw_ctx, 'read'):
-                _raw_ctx = _raw_ctx.read()
-            _href_ctx = 'data:' + str(_ctx_dl[2]) + ';base64,' + _b64ctx.b64encode(_raw_ctx).decode('ascii')
-            components.html(
-                "<script>(function(){var W=window.parent,D=W.document;"
-                "try{if(W._ecDlFinish){W._ecDlFinish(true);}}catch(e){}"
-                "var a=D.createElement('a');a.href=" + json.dumps(_href_ctx) + ";"
-                "a.download=" + json.dumps(str(_ctx_dl[1])) + ";a.style.display='none';D.body.appendChild(a);"
-                # Se muestra 100% ~450 ms, LUEGO se quita el preloader (kill sincrónico)
-                # y RECIÉN ahí se dispara el click → el diálogo de Guardar del navegador
-                # aparece sin preloader detrás (Guardar/Cancelar dan igual).
-                "W.setTimeout(function(){"
-                "try{if(W._ecDlKill){W._ecDlKill();}else{var pl=D.getElementById('_ec_dl_preloader');if(pl&&pl.parentNode)pl.parentNode.removeChild(pl);}}catch(e){}"
-                "try{a.click();}catch(e){}"
-                "W.setTimeout(function(){try{a.remove();}catch(e){}},2000);"
-                "},450);})();</script>"
-                "<!--" + _nonce_ctx + "-->",
-                height=0)
-        elif _ctx_action in _DL_ACTIONS:
-            # Se pidió una descarga pero no se pudo generar (contrato no generado, sin
-            # plano, sin respuestas de selección…): mostrar el aviso y cerrar (kill).
-            components.html(
-                "<script>(function(){var W=window.parent,D=W.document;"
-                "try{if(W._ecDlFinish){W._ecDlFinish(false);}}catch(e){}"
-                "W.setTimeout(function(){try{if(W._ecDlKill){W._ecDlKill();}else{var pl=D.getElementById('_ec_dl_preloader');if(pl&&pl.parentNode)pl.parentNode.removeChild(pl);}}catch(e){}},1400);"
-                "})();</script>"
-                "<!--" + _nonce_ctx + "-->",
-                height=0)
+            # Descarga DIRECTA por data-URL: se crea un <a download> con los bytes en
+            # base64 y se auto-clickea (misma pestaña, sin recargar). NO usa
+            # st.download_button → evita el SEGUNDO rerun completo (el click del botón
+            # disparaba otro rerun) y es 100% fiable (no depende de que el botón exista a
+            # los 60 ms, que era la causa de tener que reintentar 2-3 veces). Los bytes
+            # viajan igual que antes al navegador: es el PDF del propio usuario, misma
+            # seguridad. El data-URL cambia en cada descarga (bytes distintos) → el
+            # componente se re-renderiza y el script corre una vez por descarga.
+            _DL_ACTIONS = ('pdf_compras', 'pdf_completo', 'pdf_cliente', 'pdf_seleccion',
+                           'pdf_modificaciones', 'contrato', 'plano')
+            # El nonce (_ctx_done) hace ÚNICO el html en cada descarga: si se pide el mismo
+            # documento dos veces (bytes idénticos), sin él Streamlit no re-renderizaría el
+            # componente y el script no volvería a correr.
+            _nonce_ctx = str(st.session_state.get('_ctx_done', ''))
+            if _ctx_dl is not None:
+                import base64 as _b64ctx
+                # Normaliza a bytes: generar_pdf_completo/cliente/compras devuelven un
+                # BytesIO (buffer), no bytes crudos — st.download_button lo aceptaba pero
+                # b64encode necesita bytes (mismo manejo que el visor del drawer).
+                _raw_ctx = _ctx_dl[0]
+                if hasattr(_raw_ctx, 'getvalue'):
+                    _raw_ctx = _raw_ctx.getvalue()
+                elif hasattr(_raw_ctx, 'read'):
+                    _raw_ctx = _raw_ctx.read()
+                _href_ctx = 'data:' + str(_ctx_dl[2]) + ';base64,' + _b64ctx.b64encode(_raw_ctx).decode('ascii')
+                components.html(
+                    "<script>(function(){var W=window.parent,D=W.document;"
+                    "try{if(W._ecDlFinish){W._ecDlFinish(true);}}catch(e){}"
+                    "var a=D.createElement('a');a.href=" + json.dumps(_href_ctx) + ";"
+                    "a.download=" + json.dumps(str(_ctx_dl[1])) + ";a.style.display='none';D.body.appendChild(a);"
+                    # Se muestra 100% ~450 ms, LUEGO se quita el preloader (kill sincrónico)
+                    # y RECIÉN ahí se dispara el click → el diálogo de Guardar del navegador
+                    # aparece sin preloader detrás (Guardar/Cancelar dan igual).
+                    "W.setTimeout(function(){"
+                    "try{if(W._ecDlKill){W._ecDlKill();}else{var pl=D.getElementById('_ec_dl_preloader');if(pl&&pl.parentNode)pl.parentNode.removeChild(pl);}}catch(e){}"
+                    "try{a.click();}catch(e){}"
+                    "W.setTimeout(function(){try{a.remove();}catch(e){}},2000);"
+                    "},450);})();</script>"
+                    "<!--" + _nonce_ctx + "-->",
+                    height=0)
+            elif _ctx_action in _DL_ACTIONS:
+                # Se pidió una descarga pero no se pudo generar (contrato no generado, sin
+                # plano, sin respuestas de selección…): mostrar el aviso y cerrar (kill).
+                components.html(
+                    "<script>(function(){var W=window.parent,D=W.document;"
+                    "try{if(W._ecDlFinish){W._ecDlFinish(false);}}catch(e){}"
+                    "W.setTimeout(function(){try{if(W._ecDlKill){W._ecDlKill();}else{var pl=D.getElementById('_ec_dl_preloader');if(pl&&pl.parentNode)pl.parentNode.removeChild(pl);}}catch(e){}},1400);"
+                    "})();</script>"
+                    "<!--" + _nonce_ctx + "-->",
+                    height=0)
+
+        _ctx_bridge_frag()
 
         # Diálogo de rechazo (lo dispara el ítem "Rechazar" del menú → _show_rechazo_dialog).
         _rej_ep = st.session_state.get('_show_rechazo_dialog')

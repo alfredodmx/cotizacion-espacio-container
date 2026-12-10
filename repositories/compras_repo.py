@@ -248,7 +248,9 @@ def actualizar_registro_compra_full(reg_id, payload: dict) -> tuple[bool, str | 
         return False, str(e)
 
 
-@st.cache_data(ttl=60, show_spinner=False)
+# 5 min: TODAS las escrituras de compras llaman invalidar_cache_compras()
+# (repo + botones de refresco de OPERACIONES), así que no queda desactualizado.
+@st.cache_data(ttl=300, show_spinner=False)
 def obtener_items_comprados_batch(eps: tuple) -> dict:
     """{ep: cobertura_por_item} para MUCHAS cotizaciones en UNA consulta (paginada
     de a 1000). Reemplaza el N+1 de la tabla de COTIZACIONES (antes 1 query por

@@ -7,6 +7,9 @@ textColor = "#1a1d2e"
 
 [server]
 maxUploadSize = 400
+# Comprime los mensajes servidor→navegador (permessage-deflate). Cada rerun
+# manda el HTML de la página (COTIZACIONES ~2 MB); el HTML comprime ~10x.
+enableWebsocketCompression = true
 
 [client]
 toolbarMode = "minimal"
