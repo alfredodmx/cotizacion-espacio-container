@@ -514,14 +514,55 @@ div[data-baseweb="popover"]:has(.ec-mg-marker) {{
     padding: 12px 10px !important;
     width: 200px !important; min-width: 200px !important; max-width: 200px !important;
 }}
-/* Modo "$ Objetivo" del margen */
-.ec-mg-obj-act {{ font-size: 0.68rem; color: #64748b; text-align: center; line-height: 1.35; margin: 2px 0 4px; }}
-.ec-mg-obj-act b {{ font-size: 0.9rem; color: #0f172a; }}
-.ec-mg-obj-lbl {{ font-size: 0.6rem; color: #9ca3af; text-transform: uppercase; letter-spacing: 0.05em; margin: 2px 0 -4px; }}
-.ec-mg-obj-res {{ background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; padding: 7px 9px; margin: 2px 0 4px; }}
-.ec-mg-obj-res div {{ display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 0.66rem; color: #065f46; }}
+/* ── Panel de margen: diseño (todo acotado a este popover) ── */
+/* Quita el gris del contenedor interno de baseweb (theme secondaryBackground). */
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) > div {{ background: transparent !important; }}
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) [data-testid="stVerticalBlock"] {{ gap: 0.45rem !important; }}
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) [data-testid="stMarkdown"] > [data-testid="stMarkdownContainer"] {{ margin-bottom: 0 !important; }}
+/* Labels de widgets: mismo estilo que "MARGEN" */
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) [data-testid="stWidgetLabel"] p {{ font-size: 0.6rem !important; font-weight: 700 !important; color: #94a3b8 !important;
+    text-transform: uppercase !important; letter-spacing: 0.06em !important; line-height: 1.3 !important; }}
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) [data-testid="stWidgetLabel"] {{ min-height: 0 !important; margin-bottom: 2px !important; }}
+/* Selector % | $ Objetivo: ancho completo, blanco, activo en verde */
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) .st-key-mg_modo, [data-testid="stPopoverBody"]:has(.ec-mg-marker) .st-key-mg_modo > div, [data-testid="stPopoverBody"]:has(.ec-mg-marker) .st-key-mg_modo [data-testid="stButtonGroup"] {{ width: 100% !important; }}
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) .st-key-mg_modo div:has(> button) {{ display: flex !important; flex-wrap: nowrap !important; width: 100% !important; max-width: none !important; gap: 0 !important; }}
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) .st-key-mg_modo button {{ flex: 1 1 50% !important; min-width: 0 !important; min-height: 30px !important; padding: 3px 6px !important;
+    background: #ffffff !important; color: #64748b !important; border: 1px solid #e2e8f0 !important;
+    font-weight: 600 !important; box-shadow: none !important; }}
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) .st-key-mg_modo button p {{ font-size: 0.74rem !important; }}
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) .st-key-mg_modo button:hover {{ background: #f8fafc !important; color: #0f172a !important; }}
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) .st-key-mg_modo button[data-testid="stBaseButton-segmented_controlActive"] {{
+    background: #ecfdf5 !important; color: #047857 !important; border-color: #10b981 !important; position: relative; z-index: 1; }}
+/* Inputs: blancos con borde suave */
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) [data-baseweb="input"], [data-testid="stPopoverBody"]:has(.ec-mg-marker) [data-baseweb="base-input"] {{ background: #ffffff !important; }}
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) [data-testid="stTextInput"] [data-baseweb="input"], [data-testid="stPopoverBody"]:has(.ec-mg-marker) [data-testid="stNumberInput"] [data-baseweb="input"] {{
+    border: 1px solid #e2e8f0 !important; border-radius: 10px !important; }}
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) input {{ font-weight: 700 !important; color: #0f172a !important; background: #ffffff !important; }}
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) input::placeholder {{ font-weight: 400 !important; color: #cbd5e1 !important; }}
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) [data-testid="stNumberInputStepDown"], [data-testid="stPopoverBody"]:has(.ec-mg-marker) [data-testid="stNumberInputStepUp"] {{ background: #ffffff !important; color: #64748b !important; }}
+/* Atajos de redondeo: chips compactos */
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) [class*="st-key-mg_obj_sc_"] button {{ min-height: 30px !important; padding: 2px 8px !important; border-radius: 9px !important;
+    background: #ffffff !important; border: 1px solid #e2e8f0 !important; color: #334155 !important; box-shadow: none !important; }}
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) [class*="st-key-mg_obj_sc_"] button p {{ font-size: 0.78rem !important; font-weight: 600 !important; }}
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) [class*="st-key-mg_obj_sc_"] button:hover {{ border-color: #10b981 !important; color: #047857 !important; background: #f0fdf4 !important; }}
+/* Botón Aplicar: verde sólido */
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) .st-key-btn_aplicar_margen button, [data-testid="stPopoverBody"]:has(.ec-mg-marker) .st-key-btn_aplicar_margen_obj button {{
+    background: #10b981 !important; border: 1px solid #10b981 !important; color: #ffffff !important; border-radius: 10px !important;
+    min-height: 34px !important; box-shadow: 0 4px 12px rgba(16,185,129,0.25) !important; }}
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) .st-key-btn_aplicar_margen button p, [data-testid="stPopoverBody"]:has(.ec-mg-marker) .st-key-btn_aplicar_margen_obj button p {{ color: #ffffff !important; font-weight: 700 !important; font-size: 0.8rem !important; }}
+[data-testid="stPopoverBody"]:has(.ec-mg-marker) .st-key-btn_aplicar_margen button:hover, [data-testid="stPopoverBody"]:has(.ec-mg-marker) .st-key-btn_aplicar_margen_obj button:hover {{ background: #059669 !important; border-color: #059669 !important; }}
+/* Bloques informativos del modo "$ Objetivo" */
+.ec-mg-obj-act {{ font-size: 0.62rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700; text-align: center; line-height: 1.35; }}
+.ec-mg-obj-act b {{ display: block; font-size: 0.95rem; color: #0f172a; letter-spacing: 0; text-transform: none; font-weight: 800; }}
+.ec-mg-obj-range {{ border: 1px dashed #cbd5e1; border-radius: 10px; padding: 5px 8px; }}
+.ec-mg-obj-range div {{ display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 0.62rem; color: #64748b; }}
+.ec-mg-obj-range b {{ font-size: 0.74rem; color: #0f172a; white-space: nowrap; }}
+.ec-mg-obj-lbl {{ font-size: 0.6rem; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.06em; margin: 2px 0 -2px; }}
+.ec-mg-obj-res {{ background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; padding: 7px 9px; }}
+.ec-mg-obj-res div {{ display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 0.64rem; color: #065f46; }}
 .ec-mg-obj-res b {{ font-size: 0.86rem; color: #047857; white-space: nowrap; }}
-.ec-mg-obj-warn {{ background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; border-radius: 10px; padding: 7px 9px; font-size: 0.68rem; line-height: 1.35; margin: 2px 0 4px; }}
+.ec-mg-obj-warn {{ background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; border-radius: 10px; padding: 7px 9px; font-size: 0.68rem; line-height: 1.35; }}
+.ec-mg-obj-warn b {{ white-space: nowrap; }}
 /* Sidebar colapsado (clase en <html>): el botón-tab Y el panel abierto siguen
    al ancho 76px, quedando pegados al sidebar en ambos estados. */
 html.ec-sbc section[data-testid="stMain"] div[data-testid="stPopover"] {{ left: 76px !important; }}
@@ -547,7 +588,8 @@ html.ec-sbc div[data-baseweb="popover"]:has(.ec-mg-marker) {{ left: 76px !import
                     value=float(_margen_actual), step=0.001, format="%.3f",
                     key="margen_popover"
                 )
-                if st.button("✅ Aplicar", key="btn_aplicar_margen", use_container_width=True):
+                if st.button("Aplicar", key="btn_aplicar_margen", icon=":material/check:",
+                             use_container_width=True):
                     st.session_state.margen = _mg_pop
                     st.session_state.counter += 1
                     st.rerun()
@@ -556,9 +598,18 @@ html.ec-sbc div[data-baseweb="popover"]:has(.ec-mg-marker) {{ left: 76px !import
                 _mg_base, _mg_fijo = _costos_margen_carrito(st.session_state.get('carrito', []))
                 _mg_costo = _mg_base + _mg_fijo
                 _sub_act = _mg_base * (1 + float(_margen_actual) / 100.0) + _mg_fijo
+                # Tope: el subtotal no puede bajar del costo (margen 0%) ni pasar
+                # el que da el margen máximo (100%). Se muestra SIEMPRE.
+                _sub_min = _mg_costo
+                _sub_max = _mg_base * 2.0 + _mg_fijo
+                _rng_html = (
+                    '<div class="ec-mg-obj-range">'
+                    f'<div><span>Mínimo (0%)</span><b>{formato_clp(_sub_min)}</b></div>'
+                    f'<div><span>Máximo (100%)</span><b>{formato_clp(_sub_max)}</b></div>'
+                    '</div>') if _mg_base > 0 else ''
                 st.markdown(
-                    '<div class="ec-mg-obj-act">Subtotal actual<br>'
-                    f'<b>{formato_clp(_sub_act)}</b></div>', unsafe_allow_html=True)
+                    '<div class="ec-mg-obj-act">Subtotal actual'
+                    f'<b>{formato_clp(_sub_act)}</b></div>' + _rng_html, unsafe_allow_html=True)
                 _obj_txt = st.text_input(
                     "Subtotal objetivo (sin IVA)", key="mg_obj_txt",
                     placeholder="Ej: 9.000.000")
@@ -587,11 +638,12 @@ html.ec-sbc div[data-baseweb="popover"]:has(.ec-mg-marker) {{ left: 76px !import
                         st.markdown('<div class="ec-mg-obj-warn">No hay costo base sobre el cual '
                                     'aplicar margen (solo servicios/varios).</div>', unsafe_allow_html=True)
                     elif _m_obj < 0:
-                        st.markdown('<div class="ec-mg-obj-warn">Ese monto es menor al costo '
-                                    f'({formato_clp(_mg_costo)}): daría margen negativo.</div>',
+                        st.markdown('<div class="ec-mg-obj-warn">No puede ser menor a '
+                                    f'<b>{formato_clp(_mg_costo)}</b>: es el costo sin margen.</div>',
                                     unsafe_allow_html=True)
                     elif _m_obj > 100:
-                        st.markdown('<div class="ec-mg-obj-warn">Ese monto requiere '
+                        st.markdown('<div class="ec-mg-obj-warn">No puede ser mayor a '
+                                    f'<b>{formato_clp(_mg_base * 2.0 + _mg_fijo)}</b>: requeriría '
                                     f'{_fmt_pct(_m_obj)}% de margen (máximo 100%).</div>',
                                     unsafe_allow_html=True)
                     else:
@@ -601,8 +653,8 @@ html.ec-sbc div[data-baseweb="popover"]:has(.ec-mg-marker) {{ left: 76px !import
                             f'<div><span>Margen necesario</span><b>{_fmt_pct(_m_obj)}%</b></div>'
                             f'<div><span>Subtotal resultante</span><b>{formato_clp(_sub_res)}</b></div>'
                             '</div>', unsafe_allow_html=True)
-                        if st.button("✅ Aplicar margen", key="btn_aplicar_margen_obj",
-                                     use_container_width=True):
+                        if st.button("Aplicar margen", key="btn_aplicar_margen_obj",
+                                     icon=":material/check:", use_container_width=True):
                             # Se guarda el % EXACTO (sin redondear) para que el
                             # subtotal cuadre al peso; en pantalla se ve con 3 decimales.
                             st.session_state.margen = float(_m_obj)
