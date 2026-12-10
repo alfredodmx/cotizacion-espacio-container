@@ -3,6 +3,7 @@ Layout global del sistema — CSS, header fijo, barra de usuario, código de acc
 Llamar render_layout() una sola vez desde app.py después de la autenticación.
 """
 import base64
+import functools
 import os
 import streamlit as st
 import streamlit.components.v1 as _components
@@ -1292,9 +1293,15 @@ html.ec-tab-loading #_usr_header_bar { visibility: visible !important; opacity: 
 """, height=0)
 
 
+@functools.lru_cache(maxsize=1)
 def _logo_b64() -> str:
-    """Devuelve el logo (logo3.png con fallback a logo2.png/logo.png) como data-URI base64."""
-    for path in ["logo3.png", "assets/logo3.png", "images/logo3.png",
+    """Devuelve el logo (logo3.png con fallback a logo2.png/logo.png) como data-URI base64.
+    Prefiere logo3_web.png (600 px, ~47 KB): el original es de 5041 px (~500 KB) y
+    viajaba incrustado en CADA rerun de TODAS las pestañas (preloader + header),
+    aunque se muestra a ≤240 px. Los PDFs siguen usando los PNG originales.
+    Memoizado: se lee del disco una sola vez por proceso."""
+    for path in ["logo3_web.png", "assets/logo3_web.png", "images/logo3_web.png",
+                 "logo3.png", "assets/logo3.png", "images/logo3.png",
                  "logo2.png", "assets/logo2.png", "images/logo2.png",
                  "logo.png", "assets/logo.png", "images/logo.png"]:
         if os.path.exists(path):
@@ -1303,9 +1310,12 @@ def _logo_b64() -> str:
     return ""
 
 
+@functools.lru_cache(maxsize=1)
 def _logo_dark_b64() -> str:
-    """Logo en color oscuro (logo.png) — para preloader de fondo blanco."""
-    for path in ["logo.png", "assets/logo.png", "images/logo.png"]:
+    """Logo en color oscuro (logo.png) — para preloader de fondo blanco.
+    Prefiere logo_web.png (600 px, ~21 KB) por la misma razón que _logo_b64."""
+    for path in ["logo_web.png", "assets/logo_web.png", "images/logo_web.png",
+                 "logo.png", "assets/logo.png", "images/logo.png"]:
         if os.path.exists(path):
             b64 = base64.b64encode(open(path, "rb").read()).decode()
             return f"data:image/png;base64,{b64}"

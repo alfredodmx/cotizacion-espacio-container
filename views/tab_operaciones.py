@@ -21,6 +21,7 @@ from utils.operaciones_db import (
     registrar_entrega_proyecto,
 )
 from repositories.compras_repo import (
+    invalidar_cache_compras as _inv_cache_compras_repo,
     guardar_registro_compra_full,
     eliminar_registro_compra_full,
     actualizar_registro_compra_full,
@@ -982,6 +983,7 @@ body,html{{margin:0;padding:0;overflow:hidden;}}
                 pass
             try:
                 obtener_items_comprados.clear()  # cache ttl 30s (registros lee fresco)
+                _inv_cache_compras_repo()
                 _rc_load_regs_all.clear()
                 _rc_load_disponibilidad.clear()
             except Exception:
@@ -1064,6 +1066,7 @@ body,html{{margin:0;padding:0;overflow:hidden;}}
                 pass
             try:
                 obtener_items_comprados.clear()  # cache ttl 30s (registros lee fresco)
+                _inv_cache_compras_repo()
                 _rc_load_regs_all.clear()
                 _rc_load_disponibilidad.clear()
             except Exception:
@@ -1085,6 +1088,7 @@ body,html{{margin:0;padding:0;overflow:hidden;}}
                 pass
             try:
                 obtener_items_comprados.clear()  # cache ttl 30s (registros lee fresco)
+                _inv_cache_compras_repo()
                 _rc_load_regs_all.clear()
                 _rc_load_disponibilidad.clear()
             except Exception:
@@ -1611,6 +1615,7 @@ body,html{{margin:0;padding:0;overflow:hidden;}}
                     if st.button("apply", key="_rc_apply"):
                         try:
                             obtener_items_comprados.clear()
+                            _inv_cache_compras_repo()
                             _rc_load_regs_all.clear()
                             _rc_load_disponibilidad.clear()
                         except Exception:

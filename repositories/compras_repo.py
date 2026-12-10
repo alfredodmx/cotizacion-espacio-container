@@ -36,9 +36,18 @@ def obtener_items_comprados(cotizacion_numero: str) -> dict:
     si el ítem está completo o si "falta comprar" algunas unidades.
     """
     try:
-        registros = obtener_registros_compra(cotizacion_numero)
+        return _consolidar_items(obtener_registros_compra(cotizacion_numero))
+    except Exception:
+        return {}
+
+
+def _consolidar_items(registros) -> dict:
+    """Consolida una lista de registros_compra (ya ordenados por fecha ASC) en el
+    dict de cobertura por ítem que describe obtener_items_comprados. Pura (sin BD):
+    la usan tanto la versión por-EP como la batcheada de COTIZACIONES."""
+    try:
         comprados: dict = {}
-        for reg in registros:
+        for reg in (registros or []):
             items = reg.get('items') or []
             if isinstance(items, str):
                 try:
@@ -105,6 +114,7 @@ def guardar_registro_compra(
             "balance": balance,
         }
         supabase_admin.table("registro_compras").insert(data).execute()
+        invalidar_cache_compras()
         return True, None
     except Exception as e:
         return False, str(e)
@@ -155,6 +165,7 @@ def guardar_registro_compra_full(payload: dict) -> tuple[bool, str | None]:
             'balance':              _tp - _tr,
         }
         supabase_admin.table('registro_compras').insert(data).execute()
+        invalidar_cache_compras()
         return True, None
     except Exception as e:
         return False, str(e)
@@ -168,6 +179,7 @@ def eliminar_registro_compra_full(reg_id) -> tuple[bool, str | None]:
         if not reg_id:
             return False, "ID de registro inválido."
         supabase_admin.table('registro_compras').delete().eq('id', reg_id).execute()
+        invalidar_cache_compras()
         return True, None
     except Exception as e:
         return False, str(e)
@@ -230,13 +242,57 @@ def actualizar_registro_compra_full(reg_id, payload: dict) -> tuple[bool, str | 
             data['factura_nombre'] = str(p.get('factura_nombre') or '')
 
         supabase_admin.table('registro_compras').update(data).eq('id', reg_id).execute()
+        invalidar_cache_compras()
         return True, None
     except Exception as e:
         return False, str(e)
 
 
-def calcular_estado_compras(cotizacion_numero: str, productos_presupuesto: list) -> dict:
-    """Calcula el estado de compras: porcentaje, adicionales, etc."""
+@st.cache_data(ttl=60, show_spinner=False)
+def obtener_items_comprados_batch(eps: tuple) -> dict:
+    """{ep: cobertura_por_item} para MUCHAS cotizaciones en UNA consulta (paginada
+    de a 1000). Reemplaza el N+1 de la tabla de COTIZACIONES (antes 1 query por
+    fila ≈ 209 queries). Mismo resultado que obtener_items_comprados(ep) por EP:
+    se ordena por fecha_registro ASC y se agrupa preservando el orden.
+    Si la consulta falla devuelve None (el llamador cae al modo por-EP)."""
+    if not eps:
+        return {}
+    try:
+        _eps = list(eps)
+        regs: list = []
+        _off = 0
+        while True:
+            _chunk = supabase_admin.table("registro_compras") \
+                .select("cotizacion_numero,items,fecha_registro,id") \
+                .in_("cotizacion_numero", _eps) \
+                .order("fecha_registro", desc=False).order("id", desc=False) \
+                .range(_off, _off + 999).execute().data or []
+            regs.extend(_chunk)
+            if len(_chunk) < 1000:
+                break
+            _off += 1000
+        por_ep: dict = {}
+        for r in regs:
+            por_ep.setdefault(r.get("cotizacion_numero"), []).append(r)
+        return {ep: _consolidar_items(rs) for ep, rs in por_ep.items()}
+    except Exception:
+        return None
+
+
+def invalidar_cache_compras() -> None:
+    """Limpia los cachés de lectura de compras (por-EP y batch) tras escribir."""
+    for fn in (obtener_registros_compra, obtener_items_comprados, obtener_items_comprados_batch):
+        try:
+            fn.clear()
+        except Exception:
+            pass
+
+
+def calcular_estado_compras(cotizacion_numero: str, productos_presupuesto: list,
+                            comprados: dict | None = None) -> dict:
+    """Calcula el estado de compras: porcentaje, adicionales, etc.
+    `comprados`: cobertura ya calculada (p.ej. de obtener_items_comprados_batch);
+    si es None se consulta por-EP como antes."""
     try:
         prods = [p for p in (productos_presupuesto or [])
                  if str(p.get('Categoria', '')).strip().lower() != 'varios']
@@ -244,7 +300,8 @@ def calcular_estado_compras(cotizacion_numero: str, productos_presupuesto: list)
         if total_items == 0:
             return {'pct': 0, 'estado': 'Sin productos', 'comprados': 0, 'total': 0, 'adicionales': []}
 
-        comprados = obtener_items_comprados(cotizacion_numero)
+        if comprados is None:
+            comprados = obtener_items_comprados(cotizacion_numero)
         # Una línea cuenta como comprada si tiene cobertura (stock o compra) — mismo
         # criterio que el progreso del formulario y el % del dropdown, para que las
         # columnas COMPRAS estén sincronizadas. Redondeo a 1 decimal por lo mismo.

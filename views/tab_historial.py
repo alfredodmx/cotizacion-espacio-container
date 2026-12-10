@@ -14,10 +14,10 @@ from views.layout import render_page_header
 
 from repositories.cotizaciones_repo import (
     buscar_cotizaciones, cargar_cotizacion, guardar_cotizacion, generar_numero_unico,
-    clonar_cotizacion
+    clonar_cotizacion, resumen_productos_cotizaciones
 )
 from repositories.logs_repo import obtener_logs_ep
-from repositories.compras_repo import calcular_estado_compras
+from repositories.compras_repo import calcular_estado_compras, obtener_items_comprados_batch
 from services.cotizacion_service import (crear_badge_estado, aplicar_margen, aplicar_margen_item,
                                          calcular_estado_label, ESTADO_BADGE_COLORS)
 from generators.pdf_cotizacion import generar_pdf_completo, generar_pdf_cliente
@@ -981,24 +981,16 @@ def render_tab_historial(supabase, supabase_admin, supa_url, supa_key, **deps):
 
         if _rol_actual in ('root', 'admin'):
             _eps_c = df_resultados["N°"].tolist()
-            _ck = 'prods_map_' + ','.join(sorted(_eps_c))
-            if '_prods_map_ts' not in st.session_state: st.session_state['_prods_map_ts'] = 0
             import time as _tpm
-            if st.session_state.get('_prods_map_key') != _ck or (_tpm.time()-st.session_state['_prods_map_ts'])>60:
-                try:
-                    _pr=supabase_admin.table("cotizaciones").select("numero,productos").in_("numero",_eps_c).execute()
-                    _pm={}
-                    for _p in (_pr.data or []):
-                        try:
-                            _pl=_p.get("productos") or []
-                            if isinstance(_pl,str): _pl=json.loads(_pl)
-                            _pm[_p["numero"]]=_pl
-                        except: pass
-                    st.session_state['_prods_map_cache']=_pm
-                    st.session_state['_prods_map_key']=_ck
-                    st.session_state['_prods_map_ts']=_tpm.time()
-                except: st.session_state['_prods_map_cache']={}
-            _prods_map = st.session_state.get('_prods_map_cache',{})
+            # Productos (para % de compras y Total costo): caché GLOBAL compartido
+            # entre sesiones (5 min, se invalida al guardar/clonar/eliminar). Antes
+            # cada sesión bajaba ~3 MB cada 60 s.
+            _eps_key = tuple(sorted(str(_e) for _e in _eps_c))
+            _rp = resumen_productos_cotizaciones(_eps_key)
+            _prods_map, _total_costo_map = _rp if _rp else ({}, {})
+            # Compras: UNA consulta para todas las cotizaciones (antes 1 por fila).
+            # Si falla (None) se vuelve al modo anterior por-EP.
+            _compras_batch = obtener_items_comprados_batch(_eps_key)
 
             _mat_data_map = {}
             _eps_m=df_resultados["N°"].tolist()
@@ -1076,7 +1068,9 @@ def render_tab_historial(supabase, supabase_admin, supa_url, supa_key, **deps):
                     if isinstance(_pr,str):
                         try: _pr=json.loads(_pr)
                         except: _pr=[]
-                    _est=calcular_estado_compras(_num,_pr)
+                    _est=calcular_estado_compras(
+                        _num,_pr,
+                        comprados=(None if _compras_batch is None else _compras_batch.get(_num,{})))
                     _pct=_est["pct"]; _estado=_est["estado"]
                     def _cc(p):
                         if p<=33: return '#dc2626','#fee2e2'
@@ -1118,18 +1112,11 @@ def render_tab_historial(supabase, supabase_admin, supa_url, supa_key, **deps):
         # las filas y el badge sólo cambia su visibilidad en el navegador.
         n_resultados = len(df_resultados)
 
+        # Total costo (base+IVA, sin margen, sin Varios): precalculado en el caché
+        # global resumen_productos_cotizaciones (misma fórmula que antes).
         _tc_map = {}
-        if st.session_state.get('modo_admin'):
-            try:
-                for _tn,_tp in st.session_state.get('_prods_map_cache',{}).items():
-                    try:
-                        _pl=_tp if isinstance(_tp,list) else []
-                        _df=pd.DataFrame(_pl) if _pl else pd.DataFrame()
-                        if not _df.empty and 'Categoria' in _df.columns:
-                            _df=_df[_df['Categoria'].str.strip().str.lower()!='varios']
-                        _tc_map[_tn]=(_df['Subtotal'].sum() if not _df.empty and 'Subtotal' in _df.columns else 0)*1.19
-                    except: pass
-            except: pass
+        if st.session_state.get('modo_admin') and _rol_actual in ('root', 'admin'):
+            _tc_map = _total_costo_map
 
         # Modelo predefinido (tabla cotizaciones) — keyed por el set COMPLETO de EPs
         # para que no se re-consulte al filtrar por badge.

@@ -26,11 +26,22 @@ def contar_logs(numeros: list) -> dict:
     if not numeros:
         return {}
     try:
-        resp = supabase_admin.table('cotizacion_logs').select('numero').in_('numero', numeros).execute()
+        # Paginado de a 1000: Supabase/PostgREST devuelve como MÁXIMO 1000 filas por
+        # request, así que sin esto los conteos quedaban truncados (había ~4.100 logs
+        # y se contaban solo 1.000 → la columna de modificaciones mostraba de menos).
+        _nums = list(numeros)
         counts: dict = {}
-        for row in resp.data:
-            n = row['numero']
-            counts[n] = counts.get(n, 0) + 1
+        _off = 0
+        while True:
+            _chunk = supabase_admin.table('cotizacion_logs').select('numero') \
+                .in_('numero', _nums).order('id', desc=False) \
+                .range(_off, _off + 999).execute().data or []
+            for row in _chunk:
+                n = row['numero']
+                counts[n] = counts.get(n, 0) + 1
+            if len(_chunk) < 1000:
+                break
+            _off += 1000
         return counts
     except Exception:
         return {}

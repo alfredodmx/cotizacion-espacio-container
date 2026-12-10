@@ -20,7 +20,7 @@ from utils.security import analizar_inputs
 def _invalidar_cache_cotizaciones() -> None:
     """Limpia caches de lectura despues de guardar/modificar datos."""
     for fn in [buscar_cotizaciones, cargar_cotizacion, contar_logs,
-               _fetch_cotizaciones_raw]:
+               _fetch_cotizaciones_raw, resumen_productos_cotizaciones]:
         try:
             fn.clear()
         except Exception:
@@ -51,6 +51,58 @@ def _fetch_cotizaciones_raw(rol: str, email: str) -> list:
         return query.order('fecha_creacion', desc=True).execute().data or []
     except Exception:
         return []
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def resumen_productos_cotizaciones(eps: tuple) -> tuple:
+    """Para la tabla de COTIZACIONES (root/admin). Lee `productos` de TODAS las
+    cotizaciones UNA vez (≈3 MB) y devuelve sólo lo que la tabla usa, compartido
+    entre todos los usuarios (antes cada sesión lo bajaba cada 60 s):
+      - prods_min: {ep: [{'Item','Categoria'}...]}  → % de compras
+      - total_costo: {ep: suma Subtotal sin 'varios' × 1.19}  → columna Total costo
+    Se invalida en _invalidar_cache_cotizaciones() (guardar/clonar/eliminar).
+    Devuelve None si la consulta falla (el llamador no muestra esas columnas)."""
+    if not eps:
+        return ({}, {})
+    try:
+        _eps = list(eps)
+        rows: list = []
+        _off = 0
+        while True:
+            _chunk = supabase_admin.table("cotizaciones").select("numero,productos") \
+                .in_("numero", _eps).order("numero", desc=False) \
+                .range(_off, _off + 999).execute().data or []
+            rows.extend(_chunk)
+            if len(_chunk) < 1000:
+                break
+            _off += 1000
+    except Exception:
+        return None
+    prods_min: dict = {}
+    total_costo: dict = {}
+    for _p in rows:
+        try:
+            _pl = _p.get("productos") or []
+            if isinstance(_pl, str):
+                _pl = json.loads(_pl)
+        except Exception:
+            continue
+        _num = _p.get("numero")
+        try:
+            prods_min[_num] = [{"Item": x.get("Item", ""), "Categoria": x.get("Categoria", "")}
+                               for x in _pl if isinstance(x, dict)]
+        except Exception:
+            pass
+        # Misma fórmula que tenía tab_historial (pandas): excluye 'varios'
+        # (strip+lower), suma 'Subtotal' y multiplica por 1.19.
+        try:
+            _df = pd.DataFrame(_pl if isinstance(_pl, list) else []) if _pl else pd.DataFrame()
+            if not _df.empty and 'Categoria' in _df.columns:
+                _df = _df[_df['Categoria'].str.strip().str.lower() != 'varios']
+            total_costo[_num] = (_df['Subtotal'].sum() if not _df.empty and 'Subtotal' in _df.columns else 0) * 1.19
+        except Exception:
+            pass
+    return (prods_min, total_costo)
 
 
 # ── CRUD ──────────────────────────────────────────────────────────────────────
