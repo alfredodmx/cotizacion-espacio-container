@@ -37,6 +37,40 @@ _ICON_PATHS_COT = {
 }
 
 
+def _fmt_pct(v) -> str:
+    """Margen para mostrar: máx. 3 decimales, sin ceros de cola (35 → '35.0',
+    37.5239124 → '37.524'). El valor real se guarda con precisión completa."""
+    try:
+        s = f"{float(v or 0):.3f}".rstrip('0')
+    except (TypeError, ValueError):
+        return str(v)
+    return s + '0' if s.endswith('.') else s
+
+
+def _costos_margen_carrito(carrito) -> tuple[float, float]:
+    """(costo_base, costo_fijo) del carrito: base = lo que lleva margen (todo menos
+    SERVICIOS/VARIOS); fijo = SERVICIOS + VARIOS (a precio real)."""
+    base = fijo = 0.0
+    for it in carrito or []:
+        try:
+            v = float(it.get('Cantidad', 0) or 0) * float(it.get('Precio Unitario', 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        if es_categoria_costo_fijo(it.get('Categoria')):
+            fijo += v
+        else:
+            base += v
+    return base, fijo
+
+
+def _margen_para_objetivo(objetivo: float, base: float, fijo: float):
+    """Margen % EXACTO para que el subtotal sin IVA = objetivo (margen solo s/ base).
+    None si no hay costo base sobre el cual aplicar margen."""
+    if base <= 0:
+        return None
+    return (objetivo - fijo - base) / base * 100.0
+
+
 def _ic_cot(name, color="#0f172a", size=15):
     """SVG inline para títulos de módulos (reemplaza emoticones)."""
     inner = _ICON_PATHS_COT.get(name, "")
@@ -478,8 +512,16 @@ div[data-baseweb="popover"]:has(.ec-mg-marker) {{
     border: 1px solid #e2e8f0 !important; border-left: none !important;
     box-shadow: 0 8px 28px rgba(0,0,0,0.16) !important;
     padding: 12px 10px !important;
-    width: 180px !important; min-width: 180px !important; max-width: 180px !important;
+    width: 200px !important; min-width: 200px !important; max-width: 200px !important;
 }}
+/* Modo "$ Objetivo" del margen */
+.ec-mg-obj-act {{ font-size: 0.68rem; color: #64748b; text-align: center; line-height: 1.35; margin: 2px 0 4px; }}
+.ec-mg-obj-act b {{ font-size: 0.9rem; color: #0f172a; }}
+.ec-mg-obj-lbl {{ font-size: 0.6rem; color: #9ca3af; text-transform: uppercase; letter-spacing: 0.05em; margin: 2px 0 -4px; }}
+.ec-mg-obj-res {{ background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; padding: 7px 9px; margin: 2px 0 4px; }}
+.ec-mg-obj-res div {{ display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 0.66rem; color: #065f46; }}
+.ec-mg-obj-res b {{ font-size: 0.86rem; color: #047857; white-space: nowrap; }}
+.ec-mg-obj-warn {{ background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; border-radius: 10px; padding: 7px 9px; font-size: 0.68rem; line-height: 1.35; margin: 2px 0 4px; }}
 /* Sidebar colapsado (clase en <html>): el botón-tab Y el panel abierto siguen
    al ancho 76px, quedando pegados al sidebar en ambos estados. */
 html.ec-sbc section[data-testid="stMain"] div[data-testid="stPopover"] {{ left: 76px !important; }}
@@ -495,15 +537,77 @@ html.ec-sbc div[data-baseweb="popover"]:has(.ec-mg-marker) {{ left: 76px !import
             <div style="background:#f1f5f9;border-radius:99px;height:5px;margin-bottom:10px;overflow:hidden;">
               <div style="width:{_pct_bar}%;height:100%;border-radius:99px;background:{_color_fab};"></div>
             </div>""", unsafe_allow_html=True)
-            _mg_pop = st.number_input(
-                "Margen %", min_value=0.0, max_value=100.0,
-                value=float(_margen_actual), step=0.001, format="%.3f",
-                key="margen_popover"
-            )
-            if st.button("✅ Aplicar", key="btn_aplicar_margen", use_container_width=True):
-                st.session_state.margen = _mg_pop
-                st.session_state.counter += 1
-                st.rerun()
+            _mg_modo = st.segmented_control(
+                "Modo", ["%", "$ Objetivo"], default="%", key="mg_modo",
+                label_visibility="collapsed")
+            if _mg_modo != "$ Objetivo":
+                # ── Modo clásico: escribir el % ──
+                _mg_pop = st.number_input(
+                    "Margen %", min_value=0.0, max_value=100.0,
+                    value=float(_margen_actual), step=0.001, format="%.3f",
+                    key="margen_popover"
+                )
+                if st.button("✅ Aplicar", key="btn_aplicar_margen", use_container_width=True):
+                    st.session_state.margen = _mg_pop
+                    st.session_state.counter += 1
+                    st.rerun()
+            else:
+                # ── Modo inverso: escribir el SUBTOTAL SIN IVA y calcular el % ──
+                _mg_base, _mg_fijo = _costos_margen_carrito(st.session_state.get('carrito', []))
+                _mg_costo = _mg_base + _mg_fijo
+                _sub_act = _mg_base * (1 + float(_margen_actual) / 100.0) + _mg_fijo
+                st.markdown(
+                    '<div class="ec-mg-obj-act">Subtotal actual<br>'
+                    f'<b>{formato_clp(_sub_act)}</b></div>', unsafe_allow_html=True)
+                _obj_txt = st.text_input(
+                    "Subtotal objetivo (sin IVA)", key="mg_obj_txt",
+                    placeholder="Ej: 9.000.000")
+                # Atajos: montos redondos cercanos al subtotal actual.
+                if _mg_base > 0 and _sub_act > 0:
+                    _paso = 100_000 if _sub_act >= 1_000_000 else 10_000
+                    _f = int(_sub_act // _paso) * _paso
+                    _cands = []
+                    for _c in (_f, _f + _paso, _f + 2 * _paso):
+                        _m_c = _margen_para_objetivo(_c, _mg_base, _mg_fijo)
+                        if _c > 0 and _m_c is not None and 0 <= _m_c <= 100 and _c not in _cands:
+                            _cands.append(_c)
+                    if _cands:
+                        st.markdown('<div class="ec-mg-obj-lbl">Redondear a</div>', unsafe_allow_html=True)
+
+                        def _set_obj(_v):
+                            st.session_state["mg_obj_txt"] = formato_clp(_v).lstrip('$')
+                        for _c in _cands:
+                            st.button(formato_clp(_c), key=f"mg_obj_sc_{_c}", on_click=_set_obj,
+                                      args=(_c,), use_container_width=True)
+                _digs = ''.join(ch for ch in str(_obj_txt or '') if ch.isdigit())
+                if _digs:
+                    _obj = float(int(_digs))
+                    _m_obj = _margen_para_objetivo(_obj, _mg_base, _mg_fijo)
+                    if _m_obj is None:
+                        st.markdown('<div class="ec-mg-obj-warn">No hay costo base sobre el cual '
+                                    'aplicar margen (solo servicios/varios).</div>', unsafe_allow_html=True)
+                    elif _m_obj < 0:
+                        st.markdown('<div class="ec-mg-obj-warn">Ese monto es menor al costo '
+                                    f'({formato_clp(_mg_costo)}): daría margen negativo.</div>',
+                                    unsafe_allow_html=True)
+                    elif _m_obj > 100:
+                        st.markdown('<div class="ec-mg-obj-warn">Ese monto requiere '
+                                    f'{_fmt_pct(_m_obj)}% de margen (máximo 100%).</div>',
+                                    unsafe_allow_html=True)
+                    else:
+                        _sub_res = _mg_base * (1 + _m_obj / 100.0) + _mg_fijo
+                        st.markdown(
+                            '<div class="ec-mg-obj-res">'
+                            f'<div><span>Margen necesario</span><b>{_fmt_pct(_m_obj)}%</b></div>'
+                            f'<div><span>Subtotal resultante</span><b>{formato_clp(_sub_res)}</b></div>'
+                            '</div>', unsafe_allow_html=True)
+                        if st.button("✅ Aplicar margen", key="btn_aplicar_margen_obj",
+                                     use_container_width=True):
+                            # Se guarda el % EXACTO (sin redondear) para que el
+                            # subtotal cuadre al peso; en pantalla se ve con 3 decimales.
+                            st.session_state.margen = float(_m_obj)
+                            st.session_state.counter += 1
+                            st.rerun()
         # (El popover de margen se posiciona con `ancho` estático del sidebar,
         # ya no necesita JS de sincronización de --sb-w.)
 
@@ -1212,7 +1316,7 @@ def render_tab_cotizacion(supabase, supabase_admin, supa_url, supa_key, **deps):
         if not st.session_state.modo_admin:
             st.markdown('<div style="font-family:Montserrat,sans-serif;font-weight:700;font-size:0.88rem;letter-spacing:0.05em;text-transform:uppercase;color:#0f172a;margin:0 0 6px 0;-webkit-text-fill-color:#0f172a;text-align:center;display:flex;align-items:center;justify-content:center;">' + _ic_cot("chart") + 'Resumen del Presupuesto</div>', unsafe_allow_html=True)
             if st.session_state.margen > 0:
-                st.caption(f"Margen del {st.session_state.margen}% aplicado")
+                st.caption(f"Margen del {_fmt_pct(st.session_state.margen)}% aplicado")
         if st.session_state.modo_admin:
             st.markdown('<div style="font-family:Montserrat,sans-serif;font-weight:700;font-size:0.88rem;letter-spacing:0.05em;text-transform:uppercase;color:#0f172a;margin:0 0 6px 0;-webkit-text-fill-color:#0f172a;text-align:center;display:flex;align-items:center;justify-content:center;">' + _ic_cot("chart") + 'Resumen del Presupuesto</div>', unsafe_allow_html=True)
 
@@ -1928,7 +2032,7 @@ var _cObs=new MutationObserver(function(ms){var f=false;ms.forEach(function(m){m
         numero_para_pdf = st.session_state.cotizacion_cargada if st.session_state.cotizacion_cargada else None
 
         if st.session_state.modo_admin and st.session_state.margen > 0:
-            st.caption(f"*Precios calculados con margen del {st.session_state.margen}%")
+            st.caption(f"*Precios calculados con margen del {_fmt_pct(st.session_state.margen)}%")
 
         st.markdown("---")
         st.markdown("#### Métricas")
@@ -1945,7 +2049,7 @@ var _cObs=new MutationObserver(function(ms){var f=false;ms.forEach(function(m){m
         st.markdown("---")
 
         if st.session_state.modo_admin:
-            _mg_pct = st.session_state.margen
+            _mg_pct = _fmt_pct(st.session_state.margen)
             _card_total = (
                 '<div class="metric-card-special metric-card-total" style="padding:1.5rem;justify-content:space-between;">'
                 '<div class="mc-rows">'

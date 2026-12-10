@@ -149,7 +149,13 @@ def notificar_cotizacion_autorizada(ep, cliente_nombre, margen, ejecutivo_email,
             'msg_autorizada',
             '✅ *¡PRESUPUESTO AUTORIZADO!*\n\n📋 *{ep}* · {cliente}\n💰 Margen aplicado: *{margen}%*\n👤 Autorizado por: *{supervisor}*\n\nYa puedes presentárselo a tu cliente 🎉'
         )
-        msg = _plantilla.format(ep=ep, cliente=cliente_nombre, margen=margen, ejecutivo=ejecutivo_nombre, supervisor=supervisor_nombre, monto=_fmt_clp(monto), estado='')
+        # El margen puede venir con muchos decimales (modo "$ Objetivo" del FAB):
+        # en el mensaje se muestra con máx. 3 decimales.
+        try:
+            _mg_txt = f"{float(margen):.3f}".rstrip('0').rstrip('.')
+        except (TypeError, ValueError):
+            _mg_txt = margen
+        msg = _plantilla.format(ep=ep, cliente=cliente_nombre, margen=_mg_txt, ejecutivo=ejecutivo_nombre, supervisor=supervisor_nombre, monto=_fmt_clp(monto), estado='')
         contactos = _get_contactos()
         chat_id = contactos.get((ejecutivo_email or '').lower(), '')
         if chat_id:
